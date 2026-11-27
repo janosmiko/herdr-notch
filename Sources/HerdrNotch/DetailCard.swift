@@ -17,11 +17,11 @@ struct DetailCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(space.name).font(.system(size: 15, weight: .semibold)).foregroundColor(Ink.primary).lineLimit(1)
-                Text("\(machineName(space.machine))  ·  \(path)").font(.system(size: 11.5)).foregroundColor(Ink.secondary)
+                Text(space.name).font(.term(size:15, weight: .semibold)).foregroundColor(Ink.primary).lineLimit(1)
+                Text("\(machineName(space.machine))  ·  \(path)").font(.term(size:11.5)).foregroundColor(Ink.secondary)
                     .lineLimit(1).truncationMode(.middle)
                 if !space.top.summary.isEmpty {
-                    Text(space.top.summary).font(.system(size: 12.5)).foregroundColor(Ink.primary.opacity(0.85))
+                    Text(space.top.summary).font(.term(size:12.5)).foregroundColor(Ink.primary.opacity(0.85))
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
                 }
             }
@@ -32,7 +32,7 @@ struct DetailCard: View {
             VStack(spacing: 0) {
                 ForEach(space.agents.prefix(5)) { a in AgentLine(agent: a) { store.jump(to: a) } }
                 if space.agents.count > 5 {
-                    Text("and \(space.agents.count - 5) more").font(.system(size: 11.5)).foregroundColor(Ink.tertiary)
+                    Text("and \(space.agents.count - 5) more").font(.term(size:11.5)).foregroundColor(Ink.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 24)
                 }
             }.padding(.vertical, 5)
@@ -40,16 +40,16 @@ struct DetailCard: View {
             Rectangle().fill(Ink.hairline).frame(height: 1)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Latest from \(space.top.appName)").font(.system(size: 11.5, weight: .semibold)).foregroundColor(Ink.tertiary)
+                Text("Latest from \(space.top.appName)").font(.term(size:11.5, weight: .semibold)).foregroundColor(Ink.tertiary)
                 if let parts = store.tail {
                     if parts.isEmpty {
-                        Text("Nothing readable on its screen yet.").font(.system(size: 12.5)).foregroundColor(Ink.secondary)
+                        Text("Nothing readable on its screen yet.").font(.term(size:12.5)).foregroundColor(Ink.secondary)
                     } else {
                         // The newest message reads as the answer; the one before it is quieter context.
                         VStack(alignment: .leading, spacing: 9) {
                             ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
                                 let newest = i == parts.count - 1
-                                Text(part).font(.system(size: 12.5)).lineSpacing(3.5)
+                                Text(part).font(.term(size:12.5)).lineSpacing(3.5)
                                     .foregroundColor(newest ? Ink.primary : Ink.secondary)
                                     .lineLimit(newest ? 7 : 3).truncationMode(.tail)
                                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -104,13 +104,14 @@ struct AgentLine: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Mark(state: agent.state, size: agent.isChild ? 6 : 8).frame(width: 12)
+                Mark(state: agent.state, size: agent.isChild ? 6 : 8).frame(width: 16)
                     .padding(.leading, agent.isChild ? 12 : 0)
-                Text(agent.appName).font(.system(size: 12.5, weight: .medium)).foregroundColor(Ink.primary).fixedSize()
-                Text(agent.title).font(.system(size: 12)).foregroundColor(Ink.secondary).lineLimit(1)
+                Logo(app: agent.app, size: 12)
+                Text(agent.appName).font(.term(size:12.5, weight: .medium)).foregroundColor(Ink.primary).fixedSize()
+                Text(agent.title).font(.term(size:12)).foregroundColor(agent.state.color).lineLimit(1)
                 Spacer(minLength: 6)
                 Text(agent.state == .idle || agent.state == .done ? ago(agent.statusMs) : agent.state.label)
-                    .font(.system(size: 11.5)).monospacedDigit().foregroundColor(agent.state == .blocked ? agent.state.color : Ink.tertiary).fixedSize()
+                    .font(.term(size:11.5)).monospacedDigit().foregroundColor(agent.state == .blocked ? agent.state.color : Ink.tertiary).fixedSize()
             }
             .padding(.horizontal, 10).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover ? Ink.hover : .clear))

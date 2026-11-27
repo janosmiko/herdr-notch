@@ -33,32 +33,45 @@ struct NotchShape: InsettableShape {
     }
 }
 
-/// One status mark: a turning ring while working, a breathing dot when it needs you, a plain dot otherwise.
+/// One status mark, as herdr-radar draws it: a braille spinner while working, a pulsing mark when it needs you,
+/// a checkmark when done, a ring when idle.
 struct Mark: View {
     let state: AgentState
     var size: CGFloat = 8
-    @State private var on = false
     var body: some View {
         Group {
             switch state {
             case .working where !Motion.reduced:
-                Circle().trim(from: 0.12, to: 0.82)
-                    .stroke(state.color, style: StrokeStyle(lineWidth: max(1.4, size * 0.2), lineCap: .round))
-                    .rotationEffect(.degrees(on ? 360 : 0))
-                    .animation(.linear(duration: 1.1).repeatForever(autoreverses: false), value: on)
-            case .working:
-                Circle().stroke(state.color, lineWidth: max(1.4, size * 0.2))
+                TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+                    let i = Int(ctx.date.timeIntervalSinceReferenceDate * 10) % Term.spinner.count
+                    Text(Term.spinner[i]).font(.term(size: size * 1.7, weight: .bold))
+                }
             case .blocked where !Motion.reduced:
-                Circle().fill(state.color)
-                    .overlay(Circle().stroke(state.color.opacity(0.55), lineWidth: 1.5).scaleEffect(on ? 2.1 : 1).opacity(on ? 0 : 1))
-                    .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: on)
+                // The radar's pulse: the loud mark and the quiet one take turns, about 0.75 s each.
+                TimelineView(.periodic(from: .now, by: 0.75)) { ctx in
+                    let quiet = Int(ctx.date.timeIntervalSinceReferenceDate / 0.75) % 2 == 1
+                    glyph(quiet ? .idle : .blocked)
+                }
             default:
-                Circle().fill(state.color)
+                glyph(state)
             }
         }
-        .frame(width: size, height: size)
-        .onAppear { on = true }
+        .foregroundColor(state.color)
+        .frame(width: size * 1.8, height: size * 1.8)
         .accessibilityLabel(state.label)
+    }
+
+    func glyph(_ s: AgentState) -> some View {
+        Text(Term.glyph(s)).font(Term.hasIcons ? .icons(size: size * 1.6) : .term(size: size * 1.6, weight: .bold))
+    }
+}
+
+/// An agent's logo in the radar's icon font, in the vendor's colour.
+struct Logo: View {
+    let app: String
+    var size: CGFloat = 12
+    var body: some View {
+        if let g = Term.logo(app) { Text(g).font(.icons(size: size)).foregroundColor(Term.logoColor(app)) }
     }
 }
 
@@ -69,10 +82,10 @@ struct Count: View {
     var body: some View {
         HStack(spacing: 5) {
             Mark(state: state, size: 8)
-            Text("\(n)").font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundColor(Ink.primary)
+            Text("\(n)").font(.term(size:12, weight: .semibold)).monospacedDigit().foregroundColor(Ink.primary)
                 .contentTransition(.numericText())
             if let detail, !detail.isEmpty {
-                Text(detail).font(.system(size: 12)).monospacedDigit().foregroundColor(state.color).fixedSize()
+                Text(detail).font(.term(size:12)).monospacedDigit().foregroundColor(state.color).fixedSize()
             }
         }
         .animation(Motion.select, value: n)
@@ -104,9 +117,9 @@ struct RootView: View {
                 }
             }
             .frame(width: w, height: h, alignment: .top)
-            .background(PanelBackdrop(open: open, closedRadius: closedRadius))
-            .clipShape(NotchShape(radius: open ? 22 : closedRadius, topRadius: open ? 22 : 0))
-            .overlay(NotchShape(radius: open ? 22 : closedRadius, topRadius: open ? 22 : 0).strokeBorder(Color.white.opacity(open ? 0.12 : 0), lineWidth: 1))
+            .background(PanelBackdrop(open: open, closedRadius: closedRadius, openTopRadius: geo.openTopRadius))
+            .clipShape(NotchShape(radius: open ? 22 : closedRadius, topRadius: open ? geo.openTopRadius : 0))
+            .overlay(NotchShape(radius: open ? 22 : closedRadius, topRadius: open ? geo.openTopRadius : 0).strokeBorder(Color.white.opacity(open ? 0.12 : 0), lineWidth: 1))
             .compositingGroup()
             .shadow(color: .black.opacity(open ? 0.3 : 0), radius: 16, y: 8)
             .scaleEffect(bump ? 1.06 : 1, anchor: .top)
@@ -142,18 +155,18 @@ struct RootView: View {
             HStack(spacing: 0) {
                 HStack(spacing: 8) {
                     if store.error != nil {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundColor(.orange)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.term(size:10)).foregroundColor(.orange)
                     }
                     ForEach(leftStates, id: \.self) { s in
                         Count(state: s, n: store.counts[s]!, detail: s == .blocked ? store.waitingSince.map(ago) : nil)
                     }
                 }.frame(width: ear)
-                Spacer().frame(width: geo.notchWidth)
+                Group { if geo.hasNotch { Spacer() } else { headline } }.frame(width: geo.notchWidth)
                 HStack(spacing: 8) {
                     if store.newDone > 0 { Count(state: .done, n: store.newDone, detail: nil) }
                     MiniTrace(trace: store.mini)
                     if !store.offline.isEmpty {
-                        Image(systemName: "bolt.horizontal.circle").font(.system(size: 11, weight: .medium)).foregroundColor(.orange)
+                        Image(systemName: "bolt.horizontal.circle").font(.term(size:11, weight: .medium)).foregroundColor(.orange)
                     }
                 }.frame(width: ear)
             }
@@ -161,13 +174,29 @@ struct RootView: View {
             if let note {
                 HStack(spacing: 7) {
                     Mark(state: note.state, size: 8)
-                    Text(note.text).font(.system(size: 12.5, weight: .medium)).foregroundColor(Ink.primary).lineLimit(1)
+                    Text(note.text).font(.term(size:12.5, weight: .medium)).foregroundColor(Ink.primary).lineLimit(1)
                 }
                 .padding(.horizontal, 14).frame(height: Geometry.announceHeight, alignment: .top).padding(.top, 2)
                 .id(note.id).transition(.frost)
             }
         }
         .opacity(ear > 0 ? 1 : 0)
+    }
+
+    /// The most urgent agent, as one sidebar row: logo, workspace, title in its state colour.
+    @ViewBuilder var headline: some View {
+        if let w = store.machines.lazy.flatMap(\.workspaces).first {
+            let a = w.top
+            HStack(spacing: 6) {
+                Logo(app: a.app, size: 12)
+                Text(w.name).font(.term(size: 12.5, weight: .bold)).foregroundColor(Ink.secondary).lineLimit(1).fixedSize()
+                Text(a.title.isEmpty ? a.state.label : a.title).font(.term(size: 12.5)).foregroundColor(a.state.color)
+                    .lineLimit(1).truncationMode(.tail)
+            }
+            .id(a.id).transition(.frost)
+        } else {
+            Text("no agents").font(.term(size: 12.5)).foregroundColor(Ink.tertiary)
+        }
     }
 
     var panel: some View {
@@ -189,7 +218,7 @@ struct RootView: View {
     }
 
     func notice(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundColor(.orange)
+        Label(text, systemImage: "exclamationmark.triangle.fill").font(.term(size:11.5)).foregroundColor(.orange)
             .lineLimit(1).padding(.horizontal, 18).frame(height: 26)
     }
 
@@ -215,7 +244,7 @@ struct RootView: View {
     var empty: some View {
         let idle = store.idleSpaces
         return Text(idle > 0 ? "Everything here is idle." : "No agents running\(store.machineFilter == nil ? "" : " on \(machineName(store.machineFilter!))").")
-            .font(.system(size: 12.5)).foregroundColor(Ink.secondary)
+            .font(.term(size:12.5)).foregroundColor(Ink.secondary)
             .frame(maxWidth: .infinity).frame(height: 58)
     }
 
@@ -226,12 +255,12 @@ struct RootView: View {
             ForEach(shown, id: \.self) { s in
                 HStack(spacing: 6) {
                     Mark(state: s, size: 8)
-                    Text("\(store.counts[s]!)").font(.system(size: 12.5, weight: .semibold)).monospacedDigit().foregroundColor(Ink.primary)
+                    Text("\(store.counts[s]!)").font(.term(size:12.5, weight: .semibold)).monospacedDigit().foregroundColor(Ink.primary)
                         .contentTransition(.numericText())
-                    Text(s.label).font(.system(size: 12.5)).foregroundColor(Ink.secondary)
+                    Text(s.label).font(.term(size:12.5)).foregroundColor(Ink.secondary)
                 }
             }
-            if shown.isEmpty { Text("Nothing running").font(.system(size: 12.5)).foregroundColor(Ink.secondary) }
+            if shown.isEmpty { Text("Nothing running").font(.term(size:12.5)).foregroundColor(Ink.secondary) }
             Spacer()
         }
         .padding(.horizontal, 18).frame(height: 32)
@@ -263,7 +292,7 @@ struct ModeToggle: View {
                 let on = store.traceMode == trace
                 Button { withAnimation(Motion.open) { store.traceMode = trace } } label: {
                     Label(trace ? "Trace" : "List", systemImage: trace ? "chart.bar.xaxis" : "list.bullet")
-                        .labelStyle(.titleAndIcon).font(.system(size: 11.5, weight: on ? .semibold : .medium))
+                        .labelStyle(.titleAndIcon).font(.term(size:11.5, weight: on ? .semibold : .medium))
                         .foregroundColor(on ? Ink.primary : Ink.tertiary)
                         .padding(.horizontal, 9).frame(height: 24)
                         .background { if on { Capsule().fill(Ink.selected).matchedGeometryEffect(id: "mode", in: ns) } }
@@ -289,7 +318,7 @@ struct MachineSelector: View {
                     let key = id ?? "\u{0}all"
                     Button { withAnimation(Motion.select) { store.machineFilter = id } } label: {
                         Text(id.map(machineName) ?? "All")
-                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                            .font(.term(size:12, weight: selected ? .semibold : .medium))
                             .foregroundColor(selected ? Ink.primary : (hover == key ? Ink.primary : Ink.secondary))
                             .lineLimit(1).fixedSize()
                             .padding(.horizontal, 10).frame(height: 26)
@@ -317,7 +346,7 @@ struct QuietButton: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 11.5, weight: .medium)).foregroundColor(hover ? Ink.primary : Ink.tertiary)
+            Text(title).font(.term(size:11.5, weight: .medium)).foregroundColor(hover ? Ink.primary : Ink.tertiary)
                 .padding(.horizontal, 9).frame(height: 24)
                 .background(Capsule().fill(hover ? Ink.hover : .clear))
                 .contentShape(Capsule())
@@ -332,9 +361,9 @@ struct SectionHeader: View {
     let hidden: Int
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: machine.id.isEmpty ? "laptopcomputer" : "server.rack").font(.system(size: 10, weight: .medium))
-            Text(machine.name).font(.system(size: 11.5, weight: .semibold))
-            if hidden > 0 { Text("\(hidden) idle").font(.system(size: 11.5)) }
+            Image(systemName: machine.id.isEmpty ? "laptopcomputer" : "server.rack").font(.term(size:10, weight: .medium))
+            Text(machine.name).font(.term(size:11.5, weight: .semibold))
+            if hidden > 0 { Text("\(hidden) idle").font(.term(size:11.5)) }
             Spacer()
         }
         .foregroundColor(Ink.tertiary)
@@ -358,7 +387,7 @@ struct AgentDots: View {
             ForEach(agents.prefix(6)) { a in
                 Circle().fill(a.state.color).frame(width: a.isChild ? 4 : 5.5, height: a.isChild ? 4 : 5.5)
             }
-            if agents.count > 6 { Text("+\(agents.count - 6)").font(.system(size: 11.5)).foregroundColor(Ink.tertiary) }
+            if agents.count > 6 { Text("+\(agents.count - 6)").font(.term(size:11.5)).foregroundColor(Ink.tertiary) }
         }
     }
 }
@@ -371,15 +400,18 @@ struct Row: View {
         let active = store.activeRow == space.id
         Button { store.jump(to: space.top) } label: {
             HStack(spacing: 11) {
-                Mark(state: space.state, size: 9).frame(width: 14)
+                Mark(state: space.state, size: 9).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text(space.name).font(.system(size: 13, weight: .medium)).foregroundColor(Ink.primary).lineLimit(1)
-                    Text(space.top.title.isEmpty ? "\(space.top.appName), \(space.state.label)" : space.top.title)
-                        .font(.system(size: 11.5)).foregroundColor(Ink.secondary).lineLimit(1)
+                    Text(space.name).font(.term(size: 13, weight: .bold)).foregroundColor(Ink.secondary).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Logo(app: space.top.app, size: 11.5)
+                        Text(space.top.title.isEmpty ? "\(space.top.appName), \(space.state.label)" : space.top.title)
+                            .font(.term(size: 12)).foregroundColor(space.state.color).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 10)
                 if space.agents.count > 1 { AgentDots(agents: space.agents) }
-                Text(ago(space.top.statusMs)).font(.system(size: 11.5)).monospacedDigit().foregroundColor(Ink.tertiary)
+                Text(ago(space.top.statusMs)).font(.term(size:11.5)).monospacedDigit().foregroundColor(Ink.tertiary)
                     .frame(minWidth: 24, alignment: .trailing)
             }
             .padding(.horizontal, 12).frame(height: Store.rowHeight - 2)

@@ -40,14 +40,14 @@ struct TraceView: View {
                         Rectangle().fill(Ink.hairline).frame(height: 1).padding(.vertical, 2.5)
                         if trace.lanes.isEmpty {
                             Text("Nothing ran in this window. Agents appear here as they work.")
-                                .font(.system(size: 12.5)).foregroundColor(Ink.secondary)
+                                .font(.term(size:12.5)).foregroundColor(Ink.secondary)
                                 .frame(maxWidth: .infinity).frame(height: 56)
                         }
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(trace.lanes) { lane in LaneRow(store: store, trace: trace, lane: lane, track: track, ns: ns) }
                                 if trace.hidden > 0 {
-                                    Text("and \(trace.hidden) quieter agents").font(.system(size: 11.5)).foregroundColor(Ink.tertiary)
+                                    Text("and \(trace.hidden) quieter agents").font(.term(size:11.5)).foregroundColor(Ink.tertiary)
                                         .padding(.leading, 18).frame(height: 22)
                                 }
                             }
@@ -64,7 +64,7 @@ struct TraceView: View {
             ForEach(TraceLayout.ranges, id: \.1) { name, seconds in
                 let on = store.range == seconds
                 Button { withAnimation(Motion.select) { store.range = seconds } } label: {
-                    Text(name).font(.system(size: 12, weight: on ? .semibold : .medium)).monospacedDigit()
+                    Text(name).font(.term(size:12, weight: on ? .semibold : .medium)).monospacedDigit()
                         .foregroundColor(on ? Ink.primary : Ink.secondary)
                         .padding(.horizontal, 10).frame(height: 26)
                         .background { if on { Capsule().fill(Ink.selected).matchedGeometryEffect(id: "range", in: ns) } }
@@ -73,7 +73,7 @@ struct TraceView: View {
             }
             Spacer()
             if trace.recordingSince > trace.start {
-                Text("Recording since \(clock(trace.recordingSince))").font(.system(size: 11.5)).foregroundColor(Ink.tertiary)
+                Text("Recording since \(clock(trace.recordingSince))").font(.term(size:11.5)).foregroundColor(Ink.tertiary)
                     .help("Herdr only reports what agents are doing now, so the trace starts when this app first ran.")
             }
         }
@@ -86,11 +86,11 @@ struct TraceView: View {
             if trace.waitedTotal > 0 {
                 Mark(state: .blocked, size: 8)
                 Text("Agents waited on you for \(duration(trace.waitedTotal))")
-                    .font(.system(size: 12.5, weight: .semibold)).foregroundColor(Ink.primary)
+                    .font(.term(size:12.5, weight: .semibold)).foregroundColor(Ink.primary)
                 Text("across \(trace.waitingAgents) \(trace.waitingAgents == 1 ? "agent" : "agents")")
-                    .font(.system(size: 12.5)).foregroundColor(Ink.secondary)
+                    .font(.term(size:12.5)).foregroundColor(Ink.secondary)
             } else {
-                Text("Nothing waited on you in this window.").font(.system(size: 12.5)).foregroundColor(Ink.secondary)
+                Text("Nothing waited on you in this window.").font(.term(size:12.5)).foregroundColor(Ink.secondary)
             }
             Spacer()
         }.padding(.horizontal, 18)
@@ -98,7 +98,7 @@ struct TraceView: View {
 
     func youLane(_ track: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Text("You").font(.system(size: 12.5, weight: .semibold)).foregroundColor(Ink.primary)
+            Text("You").font(.term(size:12.5, weight: .semibold)).foregroundColor(Ink.primary)
                 .frame(width: TraceLayout.label - 18, alignment: .leading).padding(.leading, 18)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.05)).frame(width: track, height: 14)
@@ -108,7 +108,7 @@ struct TraceView: View {
                     RoundedRectangle(cornerRadius: 3.5).fill(Color.white.opacity(0.82))
                         .overlay(alignment: .leading) {
                             if w > 54 {
-                                Text(y.space).font(.system(size: 10.5, weight: .semibold)).foregroundColor(.black.opacity(0.78))
+                                Text(y.space).font(.term(size:10.5, weight: .semibold)).foregroundColor(.black.opacity(0.78))
                                     .lineLimit(1).padding(.horizontal, 5)
                             }
                         }
@@ -136,11 +136,11 @@ struct LaneRow: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     if lane.isChild {
-                        Text(lane.meta.title.isEmpty ? "helper" : lane.meta.title).font(.system(size: 11.5)).foregroundColor(Ink.tertiary).lineLimit(1)
+                        Text(lane.meta.title.isEmpty ? "helper" : lane.meta.title).font(.term(size:11.5)).foregroundColor(Ink.tertiary).lineLimit(1)
                     } else {
                         // Several agents can share a workspace, so each lane also says what its agent is doing.
-                        (Text(lane.meta.space).font(.system(size: 12.5, weight: .medium)).foregroundColor(Ink.primary)
-                         + Text(lane.meta.title.isEmpty ? "" : "   \(lane.meta.title)").font(.system(size: 11.5)).foregroundColor(Ink.secondary))
+                        (Text(lane.meta.space).font(.term(size:12.5, weight: .medium)).foregroundColor(Ink.primary)
+                         + Text(lane.meta.title.isEmpty ? "" : "   \(lane.meta.title)").font(.term(size:11.5)).foregroundColor(Ink.secondary))
                             .lineLimit(1).truncationMode(.tail)
                     }
                 }
@@ -169,7 +169,7 @@ struct LaneRow: View {
                         Text("ran \(duration(lane.ran))").foregroundColor(Ink.tertiary)
                     }
                 }
-                .font(.system(size: 11.5)).monospacedDigit().lineLimit(1)
+                .font(.term(size:11.5)).monospacedDigit().lineLimit(1)
                 .frame(width: TraceLayout.figure, alignment: .trailing).padding(.trailing, 18)
             }
             .frame(height: h)
@@ -225,10 +225,10 @@ struct Axis: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Self.ticks(trace, range), id: \.self) { t in
-                Text(clock(t)).font(.system(size: 11.5)).monospacedDigit().foregroundColor(Ink.tertiary)
+                Text(clock(t)).font(.term(size:11.5)).monospacedDigit().foregroundColor(Ink.tertiary)
                     .fixedSize().offset(x: TraceLayout.label + trace.x(t, track) + 4, y: 5)
             }
-            Text("now").font(.system(size: 11.5, weight: .medium)).foregroundColor(Ink.secondary)
+            Text("now").font(.term(size:11.5, weight: .medium)).foregroundColor(Ink.secondary)
                 .fixedSize().offset(x: TraceLayout.label + track + 5, y: 5)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -48,12 +48,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func layoutForScreen() {
-        screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        // NSScreen.main is the screen with the focused window, so it moves. screens[0] is the menu-bar screen.
+        screen = NSScreen.screens[0]
         let top = screen.safeAreaInsets.top
         if top > 0, let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
             geo = Geometry(notchWidth: screen.frame.width - l.width - r.width, notchHeight: top)
         } else {
-            geo = Geometry(notchWidth: 150, notchHeight: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
+            geo = Geometry(notchWidth: Geometry.headlineWidth, notchHeight: max(24, screen.frame.maxY - screen.visibleFrame.maxY),
+                           hasNotch: false)
         }
     }
 
@@ -80,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.announcement = nil
         windowLarge = true
         panel.setFrame(largeFrame, display: true)
+        // Re-centre the closed notch in the bigger window now. Otherwise the open animation slides it in from the left.
+        panel.contentView?.layoutSubtreeIfNeeded()
         panel.ignoresMouseEvents = false
         store.poll()
         DispatchQueue.main.async { self.store.expanded = true }

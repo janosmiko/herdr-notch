@@ -8,6 +8,8 @@ import SwiftUI
 struct Geometry {
     var notchWidth: CGFloat
     var notchHeight: CGFloat
+    var hasNotch = true                      // false: the middle is free, so it shows the most urgent agent
+    static let headlineWidth: CGFloat = 320
     static let ear: CGFloat = 58
     static let wideEar: CGFloat = 98           // room for a wait time, or for an announcement under the notch
     static let panelWidth: CGFloat = 420
@@ -18,20 +20,63 @@ struct Geometry {
     static let cardGap: CGFloat = 10
     static let margin: CGFloat = 44          // room around everything for shadows
 
-    /// How far below the top of the screen the open panel floats.
-    var detach: CGFloat { notchHeight + 8 }
+    /// How far below the top of the screen the open panel floats. Without a hardware notch to fill the gap above it,
+    /// the panel hangs from the top edge instead, or the menu bar shows an empty strip where the pill was.
+    var detach: CGFloat { hasNotch ? notchHeight + 8 : 0 }
+    var openTopRadius: CGFloat { hasNotch ? 22 : 0 }
 
     func closedWidth(ear: CGFloat) -> CGFloat { notchWidth + 2 * ear }
 }
 
-/// Text strengths. The weakest still clears 4.5:1 on the frosted surface over a bright window.
+/// Text strengths, from the herdr-radar sidebar on TokyoNight Storm.
 enum Ink {
-    static let primary = Color.white.opacity(0.95)
-    static let secondary = Color.white.opacity(0.72)
-    static let tertiary = Color.white.opacity(0.62)
+    static let primary = Color(hex: 0xc0caf5)
+    static let secondary = Color(hex: 0xa8abbd)
+    static let tertiary = Color(hex: 0x8b8e9c)
     static let hairline = Color.white.opacity(0.09)
-    static let hover = Color.white.opacity(0.09)
-    static let selected = Color.white.opacity(0.14)
+    static let hover = Color(hex: 0x414868).opacity(0.7)
+    static let selected = Color(hex: 0x414868)
+    static let surface = Color(hex: 0x1f2335)
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double(hex >> 16 & 0xff) / 255, green: Double(hex >> 8 & 0xff) / 255, blue: Double(hex & 0xff) / 255)
+    }
+}
+
+/// The terminal's look: Ghostty's font, and the herdr-radar icon font for agent logos and state marks.
+enum Term {
+    static let family = NSFont(name: "IosevkaTermNFM", size: 12) != nil ? "IosevkaTerm Nerd Font Mono" : nil
+    static let hasIcons = NSFont(name: "Herdr-Agent-Icons-Max-Regular", size: 12) != nil
+    static let spinner = ["⣷", "⣯", "⣟", "⡿", "⢿", "⣻", "⣽", "⣾"]
+
+    /// The radar's mark for a state. Without its font, the radar's own text marks.
+    static func glyph(_ s: AgentState) -> String {
+        switch s {
+        case .done: return hasIcons ? "\u{E1C0}" : "✓"
+        case .blocked: return hasIcons ? "\u{E1C1}" : "?"
+        case .working: return hasIcons ? "\u{E1C2}" : "○"
+        case .idle: return hasIcons ? "\u{E1C2}" : "·"
+        }
+    }
+
+    // Codepoints from herdr-radar lib/logos.js.
+    static let logos: [String: String] = [
+        "claude": "\u{E1A0}", "codex": "\u{E1A1}", "opencode": "\u{E1A2}", "cline": "\u{E1A4}", "kimi": "\u{E1A6}",
+        "kilo": "\u{E1A7}", "pi": "\u{E1A9}", "cursor": "\u{E1AB}", "copilot": "\u{E1AC}", "gemini": "\u{E1AE}",
+        "qwen": "\u{E1B0}", "kiro": "\u{E1B3}", "amp": "\u{E1B4}", "muse": "\u{E1B9}", "crush": "\u{E1BA}",
+    ]
+    static func logo(_ app: String) -> String? { hasIcons ? logos[app == "claude-code" ? "claude" : app] : nil }
+    static func logoColor(_ app: String) -> Color { app == "claude-code" ? Color(hex: 0xd97757) : Color(hex: 0xe9e9f0) }
+}
+
+extension Font {
+    static func term(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        guard let family = Term.family else { return .system(size: size, weight: weight, design: .monospaced) }
+        return .custom(family, size: size).weight(weight)
+    }
+    static func icons(size: CGFloat) -> Font { .custom("Herdr Agent Icons Max", size: size) }
 }
 
 enum Motion {
@@ -88,10 +133,11 @@ struct Frost: NSViewRepresentable {
 struct PanelBackdrop: View {
     let open: Bool
     var closedRadius: CGFloat = 10
+    var openTopRadius: CGFloat = 22
     var body: some View {
         ZStack {
-            Frost(radius: open ? 22 : closedRadius, topRadius: open ? 22 : 0)
-            Color.black.opacity(open ? 0.2 : 0.28)
+            Frost(radius: open ? 22 : closedRadius, topRadius: open ? openTopRadius : 0)
+            Ink.surface.opacity(open ? 0.82 : 0.9)
         }
     }
 }
