@@ -10,10 +10,11 @@ enum AgentState: String, CaseIterable {
     var rank: Int { Self.allCases.firstIndex(of: self)! }
     var color: Color {
         switch self {
-        case .blocked: return Color(red: 0.93, green: 0.62, blue: 0.59)
-        case .done: return Color(red: 0.55, green: 0.73, blue: 0.93)
-        case .working: return Color(red: 0.85, green: 0.74, blue: 0.47)
-        case .idle: return Color(white: 0.5)
+        // herdr-radar's title colours, from ~/.config/herdr/config.toml.
+        case .blocked: return Color(hex: 0xc04a4a)
+        case .done: return Color(hex: 0x4c9a5a)
+        case .working: return Color(hex: 0xc78a1f)
+        case .idle: return Color(hex: 0x8f95ab)
         }
     }
     var label: String { self == .blocked ? "needs you" : rawValue }
@@ -32,6 +33,11 @@ struct Agent: Identifiable {
     let isChild: Bool
     let parent: String?
     let statusMs: Double
+
+    func with(statusMs: Double) -> Agent {
+        Agent(id: id, machine: machine, spaceID: spaceID, space: space, app: app, state: state, title: title,
+              summary: summary, cwd: cwd, isChild: isChild, parent: parent, statusMs: statusMs)
+    }
 
     var appName: String {
         switch app {

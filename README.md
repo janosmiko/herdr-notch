@@ -41,7 +41,7 @@ the app's live blur cannot be captured offscreen.
 ## Requirements
 
 - macOS 13 or later. It is built for a MacBook with a notch; on other displays it sits at the top centre.
-- Herdr installed, with its `hc` and `herdr-app` commands in `~/.local/bin` (where Herdr puts them).
+- The Herdr TUI (`herdr`, for example from Homebrew), running in Ghostty.
 - The Xcode command line tools to build: `xcode-select --install`.
 
 ## Install
@@ -58,18 +58,18 @@ To start it at login, add it under System Settings, General, Login Items.
 
 ## How it works
 
-- **Statuses** come from `hc events --json`, which reports the terminals on this Mac and on every machine Herdr is
-  connected to. The app asks every 3 seconds.
-- **The detail card** reads the agent's terminal with `hc read` and rebuilds its hard-wrapped lines into paragraphs,
+- **Statuses** come from `herdr api snapshot`, which reports the agents on this Mac. The app asks every 3 seconds.
+  Herdr gives no time for a state change, so the app counts from the first poll that sees the new state.
+- **The detail card** reads the agent's terminal with `herdr pane read` and rebuilds its hard-wrapped lines into paragraphs,
   leaving out borders, prompts, tool calls and status bars. This is a heuristic and will sometimes get a line wrong.
 - **The trace** needs history, and Herdr only reports what each agent is doing now. So the app records every change
   itself, from the first time it runs, and keeps 24 hours in
   `~/Library/Application Support/Herdr Notch/history.json`.
-- **Your lane** is sampled from `herdr-app status` every 3 seconds, and only while Herdr is the front app. Short
+- **Your lane** is the focused workspace from the same snapshot, and only while Ghostty is the front app. Short
   visits can be missed, and time in other apps shows as a gap.
-- **Jumping** to an agent runs `herdr-app do space.select` and `herdr-app do pane.focus`.
+- **Jumping** to an agent runs `herdr agent focus` and brings Ghostty to the front.
 
-Nothing leaves your Mac: the app makes no network requests and only runs the two Herdr commands above.
+Nothing leaves your Mac: the app makes no network requests and only runs the `herdr` command.
 
 ## Limits
 

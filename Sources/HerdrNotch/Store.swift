@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Everything the views show. Polls herdr-core (`hc`) and turns its answer into view state.
+// Everything the views show. Polls the Herdr TUI (`herdr api snapshot`) and turns its answer into view state.
 
 final class Store: ObservableObject {
     @Published var machines: [MachineGroup] = []        // after the machine filter
@@ -61,13 +61,17 @@ final class Store: ObservableObject {
     static let rowHeight: CGFloat = 46
     static let sectionHeight: CGFloat = 30
 
-    static let hc: String = {
+    static let herdr: String = {
         let home = NSHomeDirectory()
-        for p in ["\(home)/.local/bin/hc", "/opt/homebrew/bin/hc", "/usr/local/bin/hc"]
+        for p in ["/opt/homebrew/bin/herdr", "/usr/local/bin/herdr", "\(home)/.local/bin/herdr"]
         where FileManager.default.isExecutableFile(atPath: p) { return p }
-        return "\(home)/.local/bin/hc"
+        return "/opt/homebrew/bin/herdr"
     }()
-    static let herdrApp = "\(NSHomeDirectory())/.local/bin/herdr-app"
+    // The TUI has no window of its own, so "Herdr in front" means the terminal that hosts it.
+    static let terminalApp = "Ghostty"
+    // Written and read only on the poll queue.
+    private static var focusedWorkspace: String?
+    private static var since: [String: (state: AgentState, ms: Double)] = [:]
 
     // MARK: derived
 
@@ -120,7 +124,7 @@ final class Store: ObservableObject {
         polling = true
         pollCount += 1
         let checkMachines = pollCount % 5 == 1
-        let herdrInFront = NSWorkspace.shared.frontmostApplication?.localizedName == "Herdr"
+        let herdrInFront = NSWorkspace.shared.frontmostApplication?.localizedName == Self.terminalApp
         queue.async {
             let result = Self.snapshot()
             let focus = herdrInFront ? Self.focusedSpace() : nil
@@ -142,25 +146,11 @@ final class Store: ObservableObject {
         }
     }
 
-    /// The Herdr space in front of you right now.
-    static func focusedSpace() -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: herdrApp)
-        p.arguments = ["status"]
-        let out = Pipe()
-        p.standardOutput = out; p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if p.isRunning { p.terminate() } }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["space"] as? String
-    }
+    /// The Herdr workspace in front of you right now, from the last snapshot.
+    static func focusedSpace() -> String? { focusedWorkspace }
 
-    static func offlineMachines() -> [String]? {
-        guard let data = run(["ls", "--json"], timeout: 5),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = obj["machines"] as? [[String: Any]] else { return nil }
-        return list.compactMap { ($0["state"] as? String) == "connected" ? nil : $0["name"] as? String }
-    }
+    // ponytail: the TUI snapshot covers this Mac only, so there are no machines to report. Add `herdr machine` if remote agents matter.
+    static func offlineMachines() -> [String]? { [] }
 
     /// Say what just changed in the closed notch: one line, a few seconds, then it folds away.
     func announce(_ changes: [Transition]) {
@@ -195,7 +185,7 @@ final class Store: ObservableObject {
 
     static func run(_ args: [String], firstLineOnly: Bool = false, timeout: Double = 8) -> Data? {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: hc)
+        p.executableURL = URL(fileURLWithPath: herdr)
         p.arguments = args
         let out = Pipe()
         p.standardOutput = out
@@ -215,40 +205,48 @@ final class Store: ObservableObject {
         return data
     }
 
-    /// `hc events --json` prints one full snapshot line covering every machine, then follows. We take that line.
     static func snapshot() -> Result<[Agent], PollError> {
-        guard FileManager.default.isExecutableFile(atPath: hc) else {
-            return .failure(PollError(message: "Herdr's hc command isn't installed at ~/.local/bin/hc"))
+        guard FileManager.default.isExecutableFile(atPath: herdr) else {
+            return .failure(PollError(message: "The herdr command isn't installed at \(herdr)"))
         }
-        guard let data = run(["events", "--json"], firstLineOnly: true),
-              let nl = data.firstIndex(of: 0x0A) ?? (data.isEmpty ? nil : data.endIndex),
-              let obj = try? JSONSerialization.jsonObject(with: data[..<nl]) as? [String: Any],
-              let terms = obj["terminals"] as? [[String: Any]]
-        else { return .failure(PollError(message: "Herdr isn't answering. Open Herdr to start it.")) }
-        return .success(terms.compactMap(parse))
+        guard let data = run(["api", "snapshot"]),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let snap = (obj["result"] as? [String: Any])?["snapshot"] as? [String: Any],
+              let list = snap["agents"] as? [[String: Any]]
+        else { return .failure(PollError(message: "Herdr isn't answering. Start herdr in a terminal.")) }
+        focusedWorkspace = snap["focused_workspace_id"] as? String
+        var names: [String: String] = [:]
+        for w in snap["workspaces"] as? [[String: Any]] ?? [] {
+            if let id = w["workspace_id"] as? String { names[id] = w["label"] as? String }
+        }
+        let agents = list.compactMap { parse($0, spaceNames: names) }
+        since = stamp(agents, previous: since, nowMs: Date().timeIntervalSince1970 * 1000)
+        return .success(agents.map { $0.with(statusMs: since[$0.id]?.ms ?? 0) })
     }
 
-    static func parse(_ t: [String: Any]) -> Agent? {
-        guard (t["state"] as? String) == "live",
-              let address = t["address"] as? String,
-              let status = t["status"] as? [String: Any],
-              let s = status["state"] as? String, let state = AgentState(rawValue: s)
+    /// Herdr reports no time of the last state change, so the app takes the first poll that saw the state.
+    /// Agents that are gone drop out, so the table stays as big as the agent list.
+    static func stamp(_ agents: [Agent], previous: [String: (state: AgentState, ms: Double)], nowMs: Double)
+        -> [String: (state: AgentState, ms: Double)] {
+        var next: [String: (state: AgentState, ms: Double)] = [:]
+        for a in agents {
+            if let p = previous[a.id], p.state == a.state { next[a.id] = p } else { next[a.id] = (a.state, nowMs) }
+        }
+        return next
+    }
+
+    static func parse(_ t: [String: Any], spaceNames: [String: String]) -> Agent? {
+        guard let pane = t["pane_id"] as? String,
+              let s = t["agent_status"] as? String, let state = AgentState(rawValue: s)
         else { return nil }
-        let labels = t["labels"] as? [String: Any] ?? [:]
-        let machine = address.contains("/") ? String(address.split(separator: "/")[0]) : ""
         let cwd = t["cwd"] as? String ?? ""
-        var space = (labels["where"] as? String ?? "").components(separatedBy: " / ").first ?? ""
-        if space.isEmpty { space = (cwd as NSString).lastPathComponent }
-        let rawSpace = labels["herdr.space"] as? String ?? space
-        var title = (t["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-        if title.isEmpty { title = t["name"] as? String ?? "" }
-        if let bar = title.range(of: " | ", options: .backwards), title[bar.upperBound...] == space { title = String(title[..<bar.lowerBound]) }
-        return Agent(id: address, machine: machine,
-                     spaceID: machine.isEmpty ? rawSpace : "\(machine)/\(rawSpace)",
-                     space: space, app: status["app"] as? String ?? "agent", state: state, title: title,
-                     summary: labels["herdr.summary"] as? String ?? "", cwd: cwd,
-                     isChild: t["parent"] as? String != nil, parent: t["parent"] as? String,
-                     statusMs: t["status_ms"] as? Double ?? 0)
+        let spaceID = t["workspace_id"] as? String ?? ""
+        let space = spaceNames[spaceID].flatMap { $0.isEmpty ? nil : $0 } ?? (cwd as NSString).lastPathComponent
+        let app = t["agent"] as? String ?? "agent"
+        return Agent(id: pane, machine: "", spaceID: spaceID, space: space,
+                     app: app == "claude" ? "claude-code" : app, state: state,
+                     title: (t["terminal_title_stripped"] as? String ?? "").trimmingCharacters(in: .whitespaces),
+                     summary: "", cwd: cwd, isChild: false, parent: nil, statusMs: 0)
     }
 
     func apply(_ list: [Agent]) { agents = list; rebuild() }
@@ -315,7 +313,7 @@ final class Store: ObservableObject {
     /// The last things an agent said, rebuilt into readable paragraphs: the terminal's hard-wrapped lines are joined
     /// back into sentences, and its borders, prompts, tool calls and status bars are left out. Newest last.
     static func readTail(_ address: String, keep: Int = 2) -> [String] {
-        guard let data = run(["read", address, "--lines", "20"], timeout: 6), let text = String(data: data, encoding: .utf8) else { return [] }
+        guard let data = run(["pane", "read", address, "--lines", "20"], timeout: 6), let text = String(data: data, encoding: .utf8) else { return [] }
         let chrome = ["auto mode on", "to manage", "for shortcuts", "bypass permissions", "/restart to apply", "esc to interrupt",
                       "Ask Codex", "/clear to save", " default · ", "context left", "Compacted while idle", "still running in background",
                       "Skills restored", "Referenced file", "ctrl+o to expand", "ctrl+r to expand"]
@@ -364,15 +362,9 @@ final class Store: ObservableObject {
     func jump(to a: Agent) {
         expanded = false
         queue.async {
-            for args in [["do", "space.select", "--id", a.spaceID], ["do", "pane.focus", "--terminal", a.id]] {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: Self.herdrApp)
-                p.arguments = args
-                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-                try? p.run(); p.waitUntilExit()
-            }
+            _ = Self.run(["agent", "focus", a.id], timeout: 5)
             DispatchQueue.main.async {
-                NSWorkspace.shared.runningApplications.first { $0.localizedName == "Herdr" }?.activate()
+                NSWorkspace.shared.runningApplications.first { $0.localizedName == Self.terminalApp }?.activate()
             }
         }
     }
