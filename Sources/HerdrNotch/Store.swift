@@ -6,7 +6,8 @@ import SwiftUI
 final class Store: ObservableObject {
     @Published var machines: [MachineGroup] = []        // after the machine filter
     @Published var machineIDs: [String] = []            // every machine with agents
-    @Published var counts: [AgentState: Int] = [:]      // after the machine filter
+    @Published var counts: [AgentState: Int] = [:]      // after the machine filter, without running commands
+    @Published var commands = 0                         // running shell commands, after the machine filter
     @Published var error: String?
     @Published var expanded = false
     @Published var showIdle = UserDefaults.standard.bool(forKey: "showIdle") {
@@ -27,9 +28,11 @@ final class Store: ObservableObject {
     @Published var trace: Trace?
     @Published var mini: Trace?                         // the last hour, for the small trace in the closed notch
     /// A line the closed notch shows for a few seconds when an agent finishes or starts needing you.
-    struct Announcement: Equatable { let id = UUID(); let text: String; let state: AgentState }
+    struct Announcement: Equatable { let id = UUID(); let text: String; let state: AgentState; var failed = false }
     @Published var announcement: Announcement?
     @Published var newDone = 0                          // finished since you last opened the panel
+    @Published var newFailed = 0                        // shell commands among those that failed
+    @Published var failures = 0                         // failed shell commands, after the machine filter
     @Published var offline: [String] = []               // machines Herdr has lost its connection to
     @Published var waitingSince: Double?                // when the longest-waiting agent started needing you (ms)
 
@@ -45,7 +48,7 @@ final class Store: ObservableObject {
     }
 
     var panelWidth: CGFloat { traceMode ? Geometry.traceWidth : Geometry.panelWidth }
-    var earWidth: CGFloat { waitingSince != nil || newDone > 0 ? Geometry.wideEar : Geometry.ear }
+    var earWidth: CGFloat { waitingSince != nil || newDone + newFailed > 0 ? Geometry.wideEar : Geometry.ear }
     @Published var hoveredID: String?                   // workspace whose detail card is showing
     @Published var pointerRow: String?                  // row under the pointer right now
     var activeRow: String? { pointerRow ?? hoveredID }
@@ -72,6 +75,7 @@ final class Store: ObservableObject {
     // Written and read only on the poll queue.
     private static var focusedWorkspace: String?
     private static var since: [String: (state: AgentState, ms: Double)] = [:]
+    private static var shellRuns: [String: Shell.Pane] = [:]
 
     // MARK: derived
 
@@ -86,9 +90,14 @@ final class Store: ObservableObject {
         }
     }
     var idleSpaces: Int { machines.reduce(0) { $0 + $1.workspaces.filter { $0.state == .idle }.count } }
+    /// A fullscreen app covers the menu bar, so the notch stays out of sight until there is something to see.
+    @Published var fullscreen = false
     var hasEars: Bool {
+        if fullscreen {
+            return counts[.blocked, default: 0] + counts[.working, default: 0] + commands + newDone + newFailed > 0
+        }
         // Always on while Herdr has agents: the mini trace is worth seeing even when nothing is running right now.
-        error != nil || !offline.isEmpty || !agents.isEmpty
+        return error != nil || !offline.isEmpty || !agents.isEmpty
     }
     var showsSectionHeaders: Bool { machineFilter == nil && machineIDs.count > 1 }
     var showsSelector: Bool { machineIDs.count > 1 }
@@ -126,7 +135,7 @@ final class Store: ObservableObject {
         let checkMachines = pollCount % 5 == 1
         let herdrInFront = NSWorkspace.shared.frontmostApplication?.localizedName == Self.terminalApp
         queue.async {
-            let result = Self.snapshot()
+            let result = Self.snapshot(herdrInFront: herdrInFront)
             let focus = herdrInFront ? Self.focusedSpace() : nil
             let offline = checkMachines ? Self.offlineMachines() : nil
             DispatchQueue.main.async {
@@ -157,9 +166,11 @@ final class Store: ObservableObject {
         let news = changes.filter { !$0.agent.isChild && ($0.to == .blocked || $0.to == .done) }
             .sorted { $0.to.rank < $1.to.rank }
         guard let first = news.first, !expanded else { return }
-        var text = first.to == .blocked ? "\(first.agent.space) needs you" : "\(first.agent.space) finished"
+        var text = first.to == .blocked ? "\(first.agent.space) needs you"
+            : first.agent.isShell ? "\(first.agent.title) \(first.agent.failed ? "failed" : "finished")"
+            : "\(first.agent.space) finished"
         if news.count > 1 { text += " and \(news.count - 1) more" }
-        let note = Announcement(text: text, state: first.to)
+        let note = Announcement(text: text, state: first.to, failed: first.agent.failed)
         withAnimation(Motion.open) { announcement = note }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             if self.announcement == note { withAnimation(Motion.close) { self.announcement = nil } }
@@ -205,7 +216,7 @@ final class Store: ObservableObject {
         return data
     }
 
-    static func snapshot() -> Result<[Agent], PollError> {
+    static func snapshot(herdrInFront: Bool = false) -> Result<[Agent], PollError> {
         guard FileManager.default.isExecutableFile(atPath: herdr) else {
             return .failure(PollError(message: "The herdr command isn't installed at \(herdr)"))
         }
@@ -216,12 +227,20 @@ final class Store: ObservableObject {
         else { return .failure(PollError(message: "Herdr isn't answering. Start herdr in a terminal.")) }
         focusedWorkspace = snap["focused_workspace_id"] as? String
         var names: [String: String] = [:]
+        var numbers: [String: Int] = [:]
         for w in snap["workspaces"] as? [[String: Any]] ?? [] {
-            if let id = w["workspace_id"] as? String { names[id] = w["label"] as? String }
+            if let id = w["workspace_id"] as? String {
+                names[id] = w["label"] as? String
+                numbers[id] = w["number"] as? Int
+            }
         }
         let agents = list.compactMap { parse($0, spaceNames: names) }
-        since = stamp(agents, previous: since, nowMs: Date().timeIntervalSince1970 * 1000)
-        return .success(agents.map { $0.with(statusMs: since[$0.id]?.ms ?? 0) })
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        since = stamp(agents, previous: since, nowMs: nowMs)
+        shellRuns = Shell.track(snap["panes"] as? [[String: Any]] ?? [], previous: shellRuns,
+                                looking: herdrInFront ? snap["focused_tab_id"] as? String : nil, nowMs: nowMs)
+        let all = agents.map { $0.with(statusMs: since[$0.id]?.ms ?? 0) } + Shell.agents(shellRuns, spaceNames: names, nowMs: nowMs)
+        return .success(all.map { var a = $0; a.order = numbers[a.spaceID] ?? .max; return a })
     }
 
     /// Herdr reports no time of the last state change, so the app takes the first poll that saw the state.
@@ -257,7 +276,9 @@ final class Store: ObservableObject {
         if let f = machineFilter, !ids.isEmpty, !ids.contains(f) { machineFilter = nil; return }
         let shown = agents.filter { machineFilter == nil || $0.machine == machineFilter }
         var c: [AgentState: Int] = [:]
-        for a in shown { c[a.state, default: 0] += 1 }
+        for a in shown where !(a.isShell && a.state == .working) && !a.failed { c[a.state, default: 0] += 1 }
+        commands = shown.filter { $0.isShell && $0.state == .working }.count
+        failures = shown.filter(\.failed).count
         let spaces = Dictionary(grouping: shown, by: { $0.spaceID }).map { (id, list) -> Workspace in
             let sorted = list.sorted { ($0.state.rank, -$0.statusMs) < ($1.state.rank, -$1.statusMs) }
             return Workspace(id: id, machine: sorted[0].machine, name: sorted[0].space, agents: sorted)
@@ -265,11 +286,13 @@ final class Store: ObservableObject {
         let byMachine = Dictionary(grouping: spaces, by: { $0.machine })
         machines = machineIDs.filter { byMachine[$0] != nil }.map { m in
             MachineGroup(id: m, workspaces: byMachine[m]!.sorted {
-                ($0.state.rank, -$0.top.statusMs) < ($1.state.rank, -$1.top.statusMs)
+                ($0.top.order, $0.state.rank, -$0.top.statusMs) < ($1.top.order, $1.state.rank, -$1.top.statusMs)
             })
         }
         counts = c
-        newDone = shown.filter { $0.state == .done && !$0.isChild && $0.statusMs / 1000 > lastLooked }.count
+        let fresh = shown.filter { $0.state == .done && !$0.isChild && $0.statusMs / 1000 > lastLooked }
+        newFailed = fresh.filter(\.failed).count
+        newDone = fresh.count - newFailed
         waitingSince = shown.filter { $0.state == .blocked }.map { $0.statusMs }.filter { $0 > 0 }.min()
         retrace()
         mini = recorder.trace(range: 3600, now: Date().timeIntervalSince1970, machine: machineFilter, limit: 4)
@@ -292,6 +315,48 @@ final class Store: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + (hoveredID == nil ? 0.22 : 0.14), execute: w)
     }
     func cancelPendingHover() { pendingHover?.cancel() }
+
+    /// The row `by` places away from `from`, held at the first and last row.
+    static func step(_ ids: [String], from: String?, by: Int) -> String? {
+        guard !ids.isEmpty else { return nil }
+        guard let from, let i = ids.firstIndex(of: from) else { return ids[0] }
+        return ids[min(max(i + by, 0), ids.count - 1)]
+    }
+
+    var rowIDs: [String] { sections.flatMap { $0.rows.map(\.id) } }
+
+    /// The digit that picks a row: its place in the list, for the first nine rows.
+    static func number(of id: String, in ids: [String]) -> Int? {
+        guard let i = ids.firstIndex(of: id), i < 9 else { return nil }
+        return i + 1
+    }
+
+    func openRow(_ n: Int) {
+        let ids = rowIDs
+        guard !traceMode, n <= ids.count else { return }
+        hoveredID = ids[n - 1]
+        openSelected()
+    }
+
+    /// Moves the keyboard selection, which is the row whose card shows.
+    func moveSelection(by: Int) {
+        guard !traceMode, let id = Self.step(rowIDs, from: hoveredID, by: by),
+              id != hoveredID else { return }
+        pendingHover?.cancel()
+        withAnimation(Motion.glide) { hoveredID = id; pointerRow = nil }
+        tail = nil
+        refreshTail()
+    }
+
+    /// Swaps the list and the trace. The trace has no rows to select, and a selected row keeps its card open.
+    func toggleView() {
+        withAnimation(Motion.open) { traceMode.toggle() }
+        if traceMode { clearHover() } else { moveSelection(by: 0) }
+    }
+
+    func openSelected() {
+        if let w = hovered { jump(to: w.top) }
+    }
     func clearHover() {
         pendingHover?.cancel()
         withAnimation(Motion.card) { hoveredID = nil; pointerRow = nil }
@@ -362,7 +427,7 @@ final class Store: ObservableObject {
     func jump(to a: Agent) {
         expanded = false
         queue.async {
-            _ = Self.run(["agent", "focus", a.id], timeout: 5)
+            _ = Self.run(a.app == "shell" ? ["tab", "focus", a.tabID] : ["agent", "focus", a.id], timeout: 5)
             DispatchQueue.main.async {
                 NSWorkspace.shared.runningApplications.first { $0.localizedName == Self.terminalApp }?.activate()
             }

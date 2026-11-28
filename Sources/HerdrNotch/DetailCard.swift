@@ -104,7 +104,7 @@ struct AgentLine: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Mark(state: agent.state, size: agent.isChild ? 6 : 8).frame(width: 16)
+                Mark(state: agent.state, size: agent.isChild ? 6 : 8, shell: agent.isShell, failed: agent.failed).frame(width: 16)
                     .padding(.leading, agent.isChild ? 12 : 0)
                 Logo(app: agent.app, size: 12)
                 Text(agent.appName).font(.term(size:12.5, weight: .medium)).foregroundColor(Ink.primary).fixedSize()

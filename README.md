@@ -16,13 +16,15 @@ This is an unofficial companion app. It is not made by or affiliated with the He
 - how many finished since you last looked
 - a mini trace of the last hour
 - one line for a few seconds when an agent finishes or starts needing you
+- over a fullscreen app, only while something runs, needs you or just finished
 
 **Open**, when you rest the pointer on the notch:
 
-- every workspace with agents, grouped by machine, most urgent first
+- every workspace with agents, grouped by machine, in Herdr's order
 - a selector to show one machine or all of them
 - a detail card for the workspace under the pointer: its agents, and the last things the most urgent one said
 - click a workspace or an agent to jump to it in Herdr
+- or press ⌃⌥N, move with `j`/`k`, ⌃N/⌃P or the arrow keys, and press Enter to jump. A row's number (1-9) jumps at once. Tab swaps the list and the trace. Esc closes the panel
 
 **Trace**, the panel's second view, laid out like a profiler:
 
@@ -60,6 +62,9 @@ To start it at login, add it under System Settings, General, Login Items.
 
 - **Statuses** come from `herdr api snapshot`, which reports the agents on this Mac. The app asks every 3 seconds.
   Herdr gives no time for a state change, so the app counts from the first poll that sees the new state.
+- **Shell commands** come from the title marks of the [herdr-cmd-status](https://github.com/janosmiko/herdr-cmd-status)
+  shell snippet. A command that runs longer than 5 seconds shows as working, then as done or failed until you look at its
+  tab. The exit code comes from the plugin's `cmd_exit` pane token, because the prompt replaces the end mark before the next poll.
 - **The detail card** reads the agent's terminal with `herdr pane read` and rebuilds its hard-wrapped lines into paragraphs,
   leaving out borders, prompts, tool calls and status bars. This is a heuristic and will sometimes get a line wrong.
 - **The trace** needs history, and Herdr only reports what each agent is doing now. So the app records every change

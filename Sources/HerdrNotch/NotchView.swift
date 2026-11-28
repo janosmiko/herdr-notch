@@ -38,9 +38,21 @@ struct NotchShape: InsettableShape {
 struct Mark: View {
     let state: AgentState
     var size: CGFloat = 8
+    var shell = false
+    var failed = false
     var body: some View {
         Group {
             switch state {
+            case .done where failed:
+                Text(Term.failed).font(.term(size: size * 1.6, weight: .bold)).foregroundColor(AgentState.blocked.color)
+            case .working where shell && !Motion.reduced:
+                // herdr-cmd-status pulses the same icon in the sidebar, at the same beat.
+                TimelineView(.periodic(from: .now, by: Shell.pulse)) { ctx in
+                    let quiet = Int(ctx.date.timeIntervalSinceReferenceDate / Shell.pulse) % 2 == 1
+                    shellIcon.opacity(quiet ? 0.35 : 1).animation(.easeInOut(duration: Shell.pulse), value: quiet)
+                }
+            case .working where shell:
+                shellIcon
             case .working where !Motion.reduced:
                 TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
                     let i = Int(ctx.date.timeIntervalSinceReferenceDate * 10) % Term.spinner.count
@@ -61,6 +73,8 @@ struct Mark: View {
         .accessibilityLabel(state.label)
     }
 
+    var shellIcon: some View { Text(Term.shell).font(.term(size: size * 1.6, weight: .bold)) }
+
     func glyph(_ s: AgentState) -> some View {
         Text(Term.glyph(s)).font(Term.hasIcons ? .icons(size: size * 1.6) : .term(size: size * 1.6, weight: .bold))
     }
@@ -79,9 +93,11 @@ struct Count: View {
     let state: AgentState
     let n: Int
     var detail: String? = nil
+    var shell = false
+    var failed = false
     var body: some View {
         HStack(spacing: 5) {
-            Mark(state: state, size: 8)
+            Mark(state: state, size: 8, shell: shell, failed: failed)
             Text("\(n)").font(.term(size:12, weight: .semibold)).monospacedDigit().foregroundColor(Ink.primary)
                 .contentTransition(.numericText())
             if let detail, !detail.isEmpty {
@@ -124,6 +140,8 @@ struct RootView: View {
             .shadow(color: .black.opacity(open ? 0.3 : 0), radius: 16, y: 8)
             .scaleEffect(bump ? 1.06 : 1, anchor: .top)
             .offset(y: open ? geo.detach : 0)
+            // Without a camera notch, the bare bar would still show over the fullscreen app.
+            .opacity(store.fullscreen && !store.hasEars && !open && note == nil ? 0 : 1)
 
             if open, let space = store.hovered {
                 DetailCard(store: store, space: space)
@@ -160,9 +178,11 @@ struct RootView: View {
                     ForEach(leftStates, id: \.self) { s in
                         Count(state: s, n: store.counts[s]!, detail: s == .blocked ? store.waitingSince.map(ago) : nil)
                     }
+                    if store.commands > 0 { Count(state: .working, n: store.commands, shell: true) }
                 }.frame(width: ear)
                 Group { if geo.hasNotch { Spacer() } else { headline } }.frame(width: geo.notchWidth)
                 HStack(spacing: 8) {
+                    if store.newFailed > 0 { Count(state: .done, n: store.newFailed, failed: true) }
                     if store.newDone > 0 { Count(state: .done, n: store.newDone, detail: nil) }
                     MiniTrace(trace: store.mini)
                     if !store.offline.isEmpty {
@@ -173,7 +193,7 @@ struct RootView: View {
             .frame(height: geo.notchHeight)
             if let note {
                 HStack(spacing: 7) {
-                    Mark(state: note.state, size: 8)
+                    Mark(state: note.state, size: 8, failed: note.failed)
                     Text(note.text).font(.term(size:12.5, weight: .medium)).foregroundColor(Ink.primary).lineLimit(1)
                 }
                 .padding(.horizontal, 14).frame(height: Geometry.announceHeight, alignment: .top).padding(.top, 2)
@@ -229,7 +249,8 @@ struct RootView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(store.sections) { sec in
                         if store.showsSectionHeaders { SectionHeader(machine: sec.machine, hidden: sec.hidden) }
-                        ForEach(sec.rows) { w in Row(store: store, space: w, ns: rows) }
+                        let ids = store.rowIDs
+                        ForEach(sec.rows) { w in Row(store: store, space: w, ns: rows, number: Store.number(of: w.id, in: ids)) }
                     }
                     if store.sections.allSatisfy({ $0.rows.isEmpty }) && store.error == nil { empty }
                 }.padding(.top, store.showsSectionHeaders ? 0 : 6).padding(.bottom, 6)
@@ -260,7 +281,23 @@ struct RootView: View {
                     Text(s.label).font(.term(size:12.5)).foregroundColor(Ink.secondary)
                 }
             }
-            if shown.isEmpty { Text("Nothing running").font(.term(size:12.5)).foregroundColor(Ink.secondary) }
+            if store.commands > 0 {
+                HStack(spacing: 6) {
+                    Mark(state: .working, size: 8, shell: true)
+                    Text("\(store.commands)").font(.term(size:12.5, weight: .semibold)).monospacedDigit().foregroundColor(Ink.primary)
+                        .contentTransition(.numericText())
+                    Text(store.commands == 1 ? "command" : "commands").font(.term(size:12.5)).foregroundColor(Ink.secondary)
+                }
+            }
+            if store.failures > 0 {
+                HStack(spacing: 6) {
+                    Mark(state: .done, size: 8, failed: true)
+                    Text("\(store.failures)").font(.term(size:12.5, weight: .semibold)).monospacedDigit().foregroundColor(Ink.primary)
+                        .contentTransition(.numericText())
+                    Text("failed").font(.term(size:12.5)).foregroundColor(Ink.secondary)
+                }
+            }
+            if shown.isEmpty && store.commands == 0 && store.failures == 0 { Text("Nothing running").font(.term(size:12.5)).foregroundColor(Ink.secondary) }
             Spacer()
         }
         .padding(.horizontal, 18).frame(height: 32)
@@ -396,11 +433,14 @@ struct Row: View {
     @ObservedObject var store: Store
     let space: Workspace
     let ns: Namespace.ID
+    var number: Int?
     var body: some View {
         let active = store.activeRow == space.id
         Button { store.jump(to: space.top) } label: {
             HStack(spacing: 11) {
-                Mark(state: space.state, size: 9).frame(width: 18)
+                Text(number.map(String.init) ?? "").font(.term(size: 11.5)).monospacedDigit().foregroundColor(Ink.tertiary)
+                    .frame(width: 8)
+                Mark(state: space.state, size: 9, shell: space.top.isShell, failed: space.top.failed).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(space.name).font(.term(size: 13, weight: .bold)).foregroundColor(Ink.secondary).lineLimit(1)
                     HStack(spacing: 5) {

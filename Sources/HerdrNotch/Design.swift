@@ -50,6 +50,10 @@ enum Term {
     static let family = NSFont(name: "IosevkaTermNFM", size: 12) != nil ? "IosevkaTerm Nerd Font Mono" : nil
     static let hasIcons = NSFont(name: "Herdr-Agent-Icons-Max-Regular", size: 12) != nil
     static let spinner = ["⣷", "⣯", "⣟", "⡿", "⢿", "⣻", "⣽", "⣾"]
+    /// herdr-cmd-status's running icon: the Nerd Font terminal glyph.
+    static let shell = family != nil ? "\u{F489}" : "$"
+    /// herdr-cmd-status's failed icon: the Nerd Font xmark.
+    static let failed = family != nil ? "\u{F00D}" : "✗"
 
     /// The radar's mark for a state. Without its font, the radar's own text marks.
     static func glyph(_ s: AgentState) -> String {

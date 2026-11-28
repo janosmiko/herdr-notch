@@ -33,11 +33,17 @@ struct Agent: Identifiable {
     let isChild: Bool
     let parent: String?
     let statusMs: Double
+    var tabID = ""          // set for shell commands, which `herdr agent focus` cannot reach
+    var failed = false      // a shell command that ended with a nonzero exit code
+    var order = 0           // the workspace's number in Herdr's sidebar
 
     func with(statusMs: Double) -> Agent {
         Agent(id: id, machine: machine, spaceID: spaceID, space: space, app: app, state: state, title: title,
-              summary: summary, cwd: cwd, isChild: isChild, parent: parent, statusMs: statusMs)
+              summary: summary, cwd: cwd, isChild: isChild, parent: parent, statusMs: statusMs, tabID: tabID,
+              failed: failed, order: order)
     }
+
+    var isShell: Bool { app == "shell" }
 
     var appName: String {
         switch app {

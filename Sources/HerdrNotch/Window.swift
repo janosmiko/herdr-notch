@@ -6,7 +6,9 @@ import SwiftUI
 // MARK: - Window
 
 final class Panel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    /// True only while the hotkey holds the panel open. A click must not take the keyboard from the terminal.
+    var takesKeys = false
+    override var canBecomeKey: Bool { takesKeys }
     override var canBecomeMain: Bool { false }
 }
 
@@ -20,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var enteredAt: Date?       // when the pointer entered the closed notch
     var closedAt: Date?        // when the panel started closing
     var armed = true           // false after a click-through, until the pointer leaves the notch
+    var keyboard = false       // the hotkey opened the panel, so the pointer leaving it does not close it
+    var returnTo: NSRunningApplication?
     let pinned = ProcessInfo.processInfo.environment["HERDR_NOTCH_OPEN"] != nil   // testing: stay open
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -37,8 +41,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
         store.start()
         if pinned { open() }
+        Keys.register { [weak self] in self?.hotkey() }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            // Not `self?.key(e) ?? e`: that turns "consumed" (nil) back into the event, and AppKit beeps for it.
+            guard let self else { return e }
+            return self.key(e)
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            // A click in another app took the keyboard back.
+            if let self, self.keyboard, self.store.expanded { self.store.expanded = false }
+        }
         let t = Timer(timeInterval: 1.0 / 40, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
+        store.fullscreen = Fullscreen.on(screen)
+        // NSWorkspace posts space changes on its own center, not on NotificationCenter.default.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            let now = Fullscreen.on(self.screen)
+            if now != self.store.fullscreen { withAnimation(Motion.open) { self.store.fullscreen = now } }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.layoutForScreen()
@@ -90,6 +111,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
+    func hotkey() {
+        if store.expanded { closeFromKeyboard(); return }
+        returnTo = NSWorkspace.shared.frontmostApplication
+        keyboard = true
+        panel.takesKeys = true
+        open()
+        panel.makeKey()
+        DispatchQueue.main.async { self.store.moveSelection(by: 0) }
+    }
+
+    /// Closes the panel and gives the keyboard back to the app that had it.
+    func closeFromKeyboard() {
+        store.expanded = false
+        if keyboard { returnTo?.activate() }
+    }
+
+    func key(_ e: NSEvent) -> NSEvent? {
+        guard keyboard, panel.isKeyWindow else { return e }
+        switch Keys.action(chars: e.charactersIgnoringModifiers ?? "", keyCode: e.keyCode, control: e.modifierFlags.contains(.control)) {
+        case .down: store.moveSelection(by: 1)
+        case .up: store.moveSelection(by: -1)
+        case .open: store.openSelected()
+        case .close: closeFromKeyboard()
+        case .pick(let n): store.openRow(n)
+        case .toggleView: store.toggleView()
+        case nil: break
+        }
+        return nil
+    }
+
     func tick() {
         let m = NSEvent.mouseLocation
         let notch = topRect(width: geo.closedWidth(ear: store.hasEars ? store.earWidth : 0), height: geo.notchHeight)
@@ -102,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let inside = body.insetBy(dx: -14, dy: -14).contains(m) || onCard
             // Clicks outside the drawn shapes go to whatever is underneath.
             panel.ignoresMouseEvents = !(body.contains(m) || onCard)
-            if inside || NSEvent.pressedMouseButtons != 0 { leftAt = nil; return }
+            if keyboard || inside || NSEvent.pressedMouseButtons != 0 { leftAt = nil; return }
             if leftAt == nil { leftAt = Date() }
             if Date().timeIntervalSince(leftAt!) > 0.28 { leftAt = nil; store.expanded = false }
             return
@@ -111,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if windowLarge {                       // closing: let the animation finish, then give the screen back
             if closedAt == nil {
                 closedAt = Date(); panel.ignoresMouseEvents = true; armed = !notch.contains(m)
+                keyboard = false; panel.takesKeys = false; panel.resignKey()
                 store.clearHover()
                 store.markLooked()
             }
