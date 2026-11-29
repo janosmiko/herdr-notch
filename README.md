@@ -16,7 +16,7 @@ This is an unofficial companion app. It is not made by or affiliated with the He
 - how many finished since you last looked
 - a mini trace of the last hour
 - one line for a few seconds when an agent finishes or starts needing you
-- over a fullscreen app, only while something runs, needs you or just finished
+- over a fullscreen app, only while something runs, needs you or just finished. Hide when nothing happens, in Settings, does the same everywhere
 
 **Open**, when you rest the pointer on the notch:
 
@@ -57,6 +57,8 @@ open ~/Applications/"Herdr Notch.app"
 
 `./build.sh /Applications` installs somewhere else. The app has no Dock icon; quit it from the panel's footer.
 To start it at login, add it under System Settings, General, Login Items.
+
+To match the closed bar to menu bar pills, click Settings in the panel's footer. Set the bar's height, the gap above it and its corners. Fill the notch goes back to the default.
 
 ## How it works
 

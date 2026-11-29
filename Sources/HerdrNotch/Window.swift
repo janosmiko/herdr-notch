@@ -24,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var armed = true           // false after a click-through, until the pointer leaves the notch
     var keyboard = false       // the hotkey opened the panel, so the pointer leaving it does not close it
     var returnTo: NSRunningApplication?
+    var lastWidth: CGFloat = 0
+    var resizedAt: Date?
+    var settings: NSWindow?
     let pinned = ProcessInfo.processInfo.environment["HERDR_NOTCH_OPEN"] != nil   // testing: stay open
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -60,6 +63,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let now = Fullscreen.on(self.screen)
             if now != self.store.fullscreen { withAnimation(Motion.open) { self.store.fullscreen = now } }
         }
+        // The settings window writes the bar size to UserDefaults, so the notch follows each slider step.
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            let hide = UserDefaults.standard.bool(forKey: "hideWhenIdle")
+            if hide != self.store.hideWhenIdle { withAnimation(Motion.open) { self.store.hideWhenIdle = hide } }
+            let old = self.geo
+            self.layoutForScreen()
+            guard self.geo != old else { return }
+            (self.panel.contentView as? NSHostingView<RootView>)?.rootView = RootView(store: self.store, geo: self.geo)
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.layoutForScreen()
@@ -78,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             geo = Geometry(notchWidth: Geometry.headlineWidth, notchHeight: max(24, screen.frame.maxY - screen.visibleFrame.maxY),
                            hasNotch: false)
         }
+        geo.applyBar(.standard)
     }
 
     func topRect(width: CGFloat, height: CGFloat) -> NSRect {
@@ -100,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func open() {
         closedAt = nil; leftAt = nil
+        lastWidth = store.panelWidth; resizedAt = nil
         store.announcement = nil
         windowLarge = true
         panel.setFrame(largeFrame, display: true)
@@ -109,6 +124,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.poll()
         DispatchQueue.main.async { self.store.expanded = true }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    func showSettings() {
+        if settings == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 150), styleMask: [.titled, .closable],
+                             backing: .buffered, defer: false)
+            w.title = "Herdr Notch"
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: BarSettings(notchHeight: geo.notchHeight))
+            w.center()
+            settings = w
+        }
+        // An accessory app does not come to the front by itself, so the window would open behind the terminal.
+        NSApp.activate(ignoringOtherApps: true)
+        settings?.makeKeyAndOrderFront(nil)
     }
 
     func hotkey() {
@@ -153,9 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let inside = body.insetBy(dx: -14, dy: -14).contains(m) || onCard
             // Clicks outside the drawn shapes go to whatever is underneath.
             panel.ignoresMouseEvents = !(body.contains(m) || onCard)
+            if store.panelWidth != lastWidth { lastWidth = store.panelWidth; resizedAt = Date() }
             if keyboard || inside || NSEvent.pressedMouseButtons != 0 { leftAt = nil; return }
             if leftAt == nil { leftAt = Date() }
-            if Date().timeIntervalSince(leftAt!) > 0.28 { leftAt = nil; store.expanded = false }
+            let delay = Motion.closeDelay(sinceResize: resizedAt.map { Date().timeIntervalSince($0) })
+            if Date().timeIntervalSince(leftAt!) > delay { leftAt = nil; store.expanded = false }
             return
         }
 

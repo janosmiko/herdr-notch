@@ -5,7 +5,7 @@ import SwiftUI
 
 // MARK: - Design values
 
-struct Geometry {
+struct Geometry: Equatable {
     var notchWidth: CGFloat
     var notchHeight: CGFloat
     var hasNotch = true                      // false: the middle is free, so it shows the most urgent agent
@@ -26,6 +26,20 @@ struct Geometry {
     var openTopRadius: CGFloat { hasNotch ? 22 : 0 }
 
     func closedWidth(ear: CGFloat) -> CGFloat { notchWidth + 2 * ear }
+
+    /// The closed bar, set with `defaults write local.herdr-notch barHeight|barTop|barRadius`, for example to match menu bar pills.
+    var customBarHeight: CGFloat?
+    var barTop: CGFloat = 0
+    var barRadius: CGFloat = 10
+    var barHeight: CGFloat { customBarHeight ?? notchHeight }
+    /// A bar with a gap above it floats, so its top corners round too.
+    var barTopRadius: CGFloat { barTop > 0 ? barRadius : 0 }
+
+    mutating func applyBar(_ d: UserDefaults) {
+        if d.object(forKey: "barHeight") != nil { customBarHeight = d.double(forKey: "barHeight") }
+        if d.object(forKey: "barTop") != nil { barTop = d.double(forKey: "barTop") }
+        if d.object(forKey: "barRadius") != nil { barRadius = d.double(forKey: "barRadius") }
+    }
 }
 
 /// Text strengths, from the herdr-radar sidebar on TokyoNight Storm.
@@ -91,6 +105,13 @@ enum Motion {
     static var card: Animation { reduced ? quick : .spring(response: 0.38, dampingFraction: 0.9) }
     static var select: Animation { reduced ? quick : .spring(response: 0.34, dampingFraction: 0.86) }
     static var glide: Animation { reduced ? quick : .spring(response: 0.26, dampingFraction: 0.88) }
+
+    /// How long the pointer stays outside before the panel closes. A switch between list and trace
+    /// shrinks the panel away from a pointer that did not move, so the panel waits longer then.
+    static func closeDelay(sinceResize: TimeInterval?) -> TimeInterval {
+        guard let s = sinceResize, s < 1.5 else { return 0.28 }
+        return 1.2
+    }
 }
 
 // MARK: - Frost
@@ -137,10 +158,10 @@ struct Frost: NSViewRepresentable {
 struct PanelBackdrop: View {
     let open: Bool
     var closedRadius: CGFloat = 10
-    var openTopRadius: CGFloat = 22
+    var topRadius: CGFloat = 0
     var body: some View {
         ZStack {
-            Frost(radius: open ? 22 : closedRadius, topRadius: open ? openTopRadius : 0)
+            Frost(radius: open ? 22 : closedRadius, topRadius: topRadius)
             Ink.surface.opacity(open ? 0.82 : 0.9)
         }
     }

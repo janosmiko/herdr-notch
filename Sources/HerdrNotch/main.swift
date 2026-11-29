@@ -45,7 +45,8 @@ if let i = cli.firstIndex(of: "--render"), cli.count > i + 1 {
         print("Herdr isn't answering; try --demo")
         exit(1)
     }
-    let geo = Geometry(notchWidth: 190, notchHeight: 32)
+    var geo = Geometry(notchWidth: 190, notchHeight: 32)
+    geo.applyBar(.standard)
     // A grey level behind the views, or "clear" to keep them see-through for compositing.
     let backdropArg = cli.firstIndex(of: "--backdrop").map { cli[$0 + 1] }
     let backdrop: Color = backdropArg == "clear" ? .clear : Color(white: backdropArg.flatMap(Double.init) ?? 0.42)

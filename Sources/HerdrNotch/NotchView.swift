@@ -121,8 +121,9 @@ struct RootView: View {
         let note = open ? nil : store.announcement
         let ear = note != nil ? Geometry.wideEar : (store.hasEars ? store.earWidth : 0)
         let w = open ? store.panelWidth : geo.closedWidth(ear: ear)
-        let h = open ? store.panelHeight(geo) : geo.notchHeight + (note == nil ? 0 : Geometry.announceHeight)
-        let closedRadius: CGFloat = note == nil ? 10 : 15
+        let h = open ? store.panelHeight(geo) : geo.barHeight + (note == nil ? 0 : Geometry.announceHeight)
+        let closedRadius: CGFloat = note == nil ? geo.barRadius : max(geo.barRadius, 15)
+        let topRadius = open ? geo.openTopRadius : geo.barTopRadius
         ZStack(alignment: .top) {
             ZStack(alignment: .top) {
                 closed(ear: ear, note: note).opacity(open ? 0 : 1)
@@ -133,15 +134,15 @@ struct RootView: View {
                 }
             }
             .frame(width: w, height: h, alignment: .top)
-            .background(PanelBackdrop(open: open, closedRadius: closedRadius, openTopRadius: geo.openTopRadius))
-            .clipShape(NotchShape(radius: open ? 22 : closedRadius, topRadius: open ? geo.openTopRadius : 0))
-            .overlay(NotchShape(radius: open ? 22 : closedRadius, topRadius: open ? geo.openTopRadius : 0).strokeBorder(Color.white.opacity(open ? 0.12 : 0), lineWidth: 1))
+            .background(PanelBackdrop(open: open, closedRadius: closedRadius, topRadius: topRadius))
+            .clipShape(NotchShape(radius: open ? 22 : closedRadius, topRadius: topRadius))
+            .overlay(NotchShape(radius: open ? 22 : closedRadius, topRadius: topRadius).strokeBorder(Color.white.opacity(open ? 0.12 : 0), lineWidth: 1))
             .compositingGroup()
             .shadow(color: .black.opacity(open ? 0.3 : 0), radius: 16, y: 8)
             .scaleEffect(bump ? 1.06 : 1, anchor: .top)
-            .offset(y: open ? geo.detach : 0)
-            // Without a camera notch, the bare bar would still show over the fullscreen app.
-            .opacity(store.fullscreen && !store.hasEars && !open && note == nil ? 0 : 1)
+            .offset(y: open ? geo.detach : geo.barTop)
+            // Without ears the bare bar still shows, and on a screen without a camera notch it is all that shows.
+            .opacity(store.hidesWhenIdle && !store.hasEars && !open && note == nil ? 0 : 1)
 
             if open, let space = store.hovered {
                 DetailCard(store: store, space: space)
@@ -190,7 +191,7 @@ struct RootView: View {
                     }
                 }.frame(width: ear)
             }
-            .frame(height: geo.notchHeight)
+            .frame(height: geo.barHeight)
             if let note {
                 HStack(spacing: 7) {
                     Mark(state: note.state, size: 8, failed: note.failed)
@@ -313,6 +314,7 @@ struct RootView: View {
                 }
             }
             Spacer()
+            QuietButton(title: "Settings") { (NSApp.delegate as? AppDelegate)?.showSettings() }
             QuietButton(title: "Quit") { NSApp.terminate(nil) }
         }
         .padding(.horizontal, 10).frame(height: 38, alignment: .top)

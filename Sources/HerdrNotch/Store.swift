@@ -92,8 +92,10 @@ final class Store: ObservableObject {
     var idleSpaces: Int { machines.reduce(0) { $0 + $1.workspaces.filter { $0.state == .idle }.count } }
     /// A fullscreen app covers the menu bar, so the notch stays out of sight until there is something to see.
     @Published var fullscreen = false
+    @Published var hideWhenIdle = UserDefaults.standard.bool(forKey: "hideWhenIdle")
+    var hidesWhenIdle: Bool { fullscreen || hideWhenIdle }
     var hasEars: Bool {
-        if fullscreen {
+        if hidesWhenIdle {
             return counts[.blocked, default: 0] + counts[.working, default: 0] + commands + newDone + newFailed > 0
         }
         // Always on while Herdr has agents: the mini trace is worth seeing even when nothing is running right now.
