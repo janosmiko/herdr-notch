@@ -7,7 +7,7 @@ final class Store: ObservableObject {
     @Published var machines: [MachineGroup] = []        // after the machine filter
     @Published var machineIDs: [String] = []            // every machine with agents
     @Published var counts: [AgentState: Int] = [:]      // after the machine filter, without running commands
-    @Published var commands = 0                         // running shell commands, after the machine filter
+    @Published var commands = 0                         // running shell commands and agents with background work, after the machine filter
     @Published var error: String?
     @Published var expanded = false
     @Published var showIdle = UserDefaults.standard.bool(forKey: "showIdle") {
@@ -48,7 +48,15 @@ final class Store: ObservableObject {
     }
 
     var panelWidth: CGFloat { traceMode ? Geometry.traceWidth : Geometry.panelWidth }
-    var earWidth: CGFloat { waitingSince != nil || newDone + newFailed > 0 ? Geometry.wideEar : Geometry.ear }
+    var leftStates: [AgentState] { [.blocked, .working].filter { counts[$0, default: 0] > 0 } }
+    var earWidth: CGFloat {
+        let leftCounts = leftStates.count + (commands > 0 ? 1 : 0)
+        return waitingSince != nil || newDone + newFailed > 0 || leftCounts > 1 ? Geometry.wideEar : Geometry.ear
+    }
+    /// The list keeps Herdr's sidebar order, so the most urgent space is not always the first one.
+    var headliner: Workspace? {
+        machines.lazy.flatMap(\.workspaces).min { ($0.state.rank, -$0.top.statusMs) < ($1.state.rank, -$1.top.statusMs) }
+    }
     @Published var hoveredID: String?                   // workspace whose detail card is showing
     @Published var pointerRow: String?                  // row under the pointer right now
     var activeRow: String? { pointerRow ?? hoveredID }
@@ -280,7 +288,7 @@ final class Store: ObservableObject {
         let shown = agents.filter { machineFilter == nil || $0.machine == machineFilter }
         var c: [AgentState: Int] = [:]
         for a in shown where !(a.isShell && a.state == .working) && !a.failed { c[a.state, default: 0] += 1 }
-        commands = shown.filter { $0.isShell && $0.state == .working }.count
+        commands = shown.filter { ($0.isShell && $0.state == .working) || !$0.bg.isEmpty }.count
         failures = shown.filter(\.failed).count
         let spaces = Dictionary(grouping: shown, by: { $0.spaceID }).map { (id, list) -> Workspace in
             let sorted = list.sorted { ($0.state.rank, -$0.statusMs) < ($1.state.rank, -$1.statusMs) }

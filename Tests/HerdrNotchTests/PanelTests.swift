@@ -30,3 +30,36 @@ import Testing
     store.commands = 1
     #expect(store.hasEars)
 }
+
+@Test func backgroundWorkOfAnIdleAgentCountsAsACommand() {
+    var idle = Agent(id: "w1:p1", machine: "", spaceID: "w1", space: "w1", app: "claude-code", state: .idle,
+                     title: "", summary: "", cwd: "", isChild: false, parent: nil, statusMs: 0)
+    let store = Store(persist: false)
+    store.apply([idle])
+    #expect(store.commands == 0)
+    idle.bg = "⧗ 1 shell"
+    store.apply([idle])
+    #expect(store.commands == 1)
+}
+
+private func agent(_ id: String, _ state: AgentState, order: Int, bg: String = "") -> Agent {
+    var a = Agent(id: id, machine: "", spaceID: id, space: id, app: "claude-code", state: state,
+                  title: "", summary: "", cwd: "", isChild: false, parent: nil, statusMs: 0)
+    a.order = order
+    a.bg = bg
+    return a
+}
+
+@Test func theHeadlineShowsTheMostUrgentSpaceNotTheFirstInTheSidebar() {
+    let store = Store(persist: false)
+    store.apply([agent("w1", .idle, order: 1), agent("w3", .working, order: 3)])
+    #expect(store.headliner?.id == "w3")
+}
+
+@Test func twoCountsOnTheLeftWidenTheEars() {
+    let store = Store(persist: false)
+    store.apply([agent("w1", .working, order: 1)])
+    #expect(store.earWidth == Geometry.ear)
+    store.apply([agent("w1", .working, order: 1), agent("w2", .idle, order: 2, bg: "⧗ 1 shell")])
+    #expect(store.earWidth == Geometry.wideEar)
+}

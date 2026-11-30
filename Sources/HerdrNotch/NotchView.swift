@@ -114,7 +114,7 @@ struct RootView: View {
     @State private var bump = false
     @Namespace private var rows
 
-    var leftStates: [AgentState] { [.blocked, .working].filter { store.counts[$0, default: 0] > 0 } }
+    var leftStates: [AgentState] { store.leftStates }
 
     var body: some View {
         let open = store.expanded
@@ -206,7 +206,7 @@ struct RootView: View {
 
     /// The most urgent agent, as one sidebar row: logo, workspace, title in its state colour.
     @ViewBuilder var headline: some View {
-        if let w = store.machines.lazy.flatMap(\.workspaces).first {
+        if let w = store.headliner {
             let a = w.top
             HStack(spacing: 6) {
                 Logo(app: a.app, size: 12)
