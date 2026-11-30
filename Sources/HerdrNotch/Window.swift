@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func tick() {
         let m = NSEvent.mouseLocation
-        let notch = topRect(width: geo.closedWidth(ear: store.hasEars ? store.earWidth : 0), height: geo.notchHeight)
+        let notch = topRect(width: store.middleWidth(geo) + 2 * (store.hasEars ? store.earWidth : 0), height: geo.notchHeight)
 
         if store.expanded {
             if pinned { return }

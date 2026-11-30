@@ -10,6 +10,7 @@ struct Geometry: Equatable {
     var notchHeight: CGFloat
     var hasNotch = true                      // false: the middle is free, so it shows the most urgent agent
     static let headlineWidth: CGFloat = 320
+    static let minHeadlineWidth: CGFloat = 180  // about a MacBook notch, so a short title still reads as a bar
     static let ear: CGFloat = 58
     static let wideEar: CGFloat = 98           // room for a wait time, or for an announcement under the notch
     static let panelWidth: CGFloat = 420
@@ -87,6 +88,12 @@ enum Term {
     ]
     static func logo(_ app: String) -> String? { hasIcons ? logos[app == "claude-code" ? "claude" : app] : nil }
     static func logoColor(_ app: String) -> Color { app == "claude-code" ? Color(hex: 0xd97757) : Color(hex: 0xe9e9f0) }
+
+    /// The width of text in `Font.term`. The font is monospaced, so bold text has the same width.
+    static func textWidth(_ s: String, size: CGFloat) -> CGFloat {
+        let font = NSFont(name: "IosevkaTermNFM", size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+        return ceil((s as NSString).size(withAttributes: [.font: font]).width)
+    }
 }
 
 extension Font {

@@ -57,6 +57,15 @@ final class Store: ObservableObject {
     var headliner: Workspace? {
         machines.lazy.flatMap(\.workspaces).min { ($0.state.rank, -$0.top.statusMs) < ($1.state.rank, -$1.top.statusMs) }
     }
+    /// The middle of the closed bar. Without a hardware notch it fits the headline, between `Geometry.minHeadlineWidth`
+    /// and `Geometry.headlineWidth`, so a short title leaves no empty gaps beside it. Matches `NotchView.headline`.
+    func middleWidth(_ geo: Geometry) -> CGFloat {
+        guard !geo.hasNotch, let w = headliner else { return geo.notchWidth }
+        let a = w.top
+        let logo: CGFloat = Term.logo(a.app) == nil ? 0 : 12 + 6
+        let text = Term.textWidth(w.name, size: 12.5) + 6 + Term.textWidth(a.title.isEmpty ? a.state.label : a.title, size: 12.5)
+        return min(geo.notchWidth, max(Geometry.minHeadlineWidth, logo + text + 2 * 14))
+    }
     @Published var hoveredID: String?                   // workspace whose detail card is showing
     @Published var pointerRow: String?                  // row under the pointer right now
     var activeRow: String? { pointerRow ?? hoveredID }

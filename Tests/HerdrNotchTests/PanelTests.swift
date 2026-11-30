@@ -56,6 +56,32 @@ private func agent(_ id: String, _ state: AgentState, order: Int, bg: String = "
     #expect(store.headliner?.id == "w3")
 }
 
+@Test func theMiddleFitsTheHeadlineOnScreensWithoutANotch() {
+    let store = Store(persist: false)
+    let a = Agent(id: "w1", machine: "", spaceID: "w1", space: "lfk", app: "claude-code", state: .working,
+                  title: "lfk issue 954 CRD", summary: "", cwd: "", isChild: false, parent: nil, statusMs: 0)
+    store.apply([a])
+    let flat = Geometry(notchWidth: Geometry.headlineWidth, notchHeight: 24, hasNotch: false)
+    let short = store.middleWidth(flat)
+    #expect(short > 0 && short < Geometry.headlineWidth)
+
+    let long = Agent(id: "w1", machine: "", spaceID: "w1", space: "lfk", app: "claude-code", state: .working,
+                     title: String(repeating: "very long title ", count: 10), summary: "", cwd: "",
+                     isChild: false, parent: nil, statusMs: 0)
+    store.apply([long])
+    #expect(store.middleWidth(flat) == Geometry.headlineWidth)
+
+    let notch = Geometry(notchWidth: 190, notchHeight: 32)
+    store.apply([a])
+    #expect(store.middleWidth(notch) == 190)
+
+    let tiny = Agent(id: "w1", machine: "", spaceID: "w1", space: "x", app: "claude-code", state: .working,
+                     title: "y", summary: "", cwd: "", isChild: false, parent: nil, statusMs: 0)
+    store.apply([tiny])
+    #expect(store.middleWidth(flat) == Geometry.minHeadlineWidth)
+    #expect(store.middleWidth(notch) == 190)
+}
+
 @Test func twoCountsOnTheLeftWidenTheEars() {
     let store = Store(persist: false)
     store.apply([agent("w1", .working, order: 1)])

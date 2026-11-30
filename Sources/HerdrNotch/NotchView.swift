@@ -120,13 +120,15 @@ struct RootView: View {
         let open = store.expanded
         let note = open ? nil : store.announcement
         let ear = note != nil ? Geometry.wideEar : (store.hasEars ? store.earWidth : 0)
-        let w = open ? store.panelWidth : geo.closedWidth(ear: ear)
+        // An announcement needs the full middle for its line under the bar.
+        let middle = note != nil ? geo.notchWidth : store.middleWidth(geo)
+        let w = open ? store.panelWidth : middle + 2 * ear
         let h = open ? store.panelHeight(geo) : geo.barHeight + (note == nil ? 0 : Geometry.announceHeight)
         let closedRadius: CGFloat = note == nil ? geo.barRadius : max(geo.barRadius, 15)
         let topRadius = open ? geo.openTopRadius : geo.barTopRadius
         ZStack(alignment: .top) {
             ZStack(alignment: .top) {
-                closed(ear: ear, note: note).opacity(open ? 0 : 1)
+                closed(ear: ear, middle: middle, note: note).opacity(open ? 0 : 1)
                 if open {
                     panel.transition(.asymmetric(
                         insertion: .frost.combined(with: .scale(scale: 0.96, anchor: .top)).animation(Motion.open.delay(0.05)),
@@ -169,7 +171,7 @@ struct RootView: View {
 
     /// The closed notch: what needs you and what is running on the left, what is new on the right,
     /// and for a few seconds after something changes, one line underneath saying what.
-    func closed(ear: CGFloat, note: Store.Announcement?) -> some View {
+    func closed(ear: CGFloat, middle: CGFloat, note: Store.Announcement?) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 HStack(spacing: 8) {
@@ -181,7 +183,7 @@ struct RootView: View {
                     }
                     if store.commands > 0 { Count(state: .working, n: store.commands, shell: true) }
                 }.frame(width: ear)
-                Group { if geo.hasNotch { Spacer() } else { headline } }.frame(width: geo.notchWidth)
+                Group { if geo.hasNotch { Spacer() } else { headline } }.frame(width: middle)
                 HStack(spacing: 8) {
                     if store.newFailed > 0 { Count(state: .done, n: store.newFailed, failed: true) }
                     if store.newDone > 0 { Count(state: .done, n: store.newDone, detail: nil) }
