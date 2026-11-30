@@ -267,7 +267,8 @@ final class Store: ObservableObject {
         return Agent(id: pane, machine: "", spaceID: spaceID, space: space,
                      app: app == "claude" ? "claude-code" : app, state: state,
                      title: (t["terminal_title_stripped"] as? String ?? "").trimmingCharacters(in: .whitespaces),
-                     summary: "", cwd: cwd, isChild: false, parent: nil, statusMs: 0)
+                     summary: "", cwd: cwd, isChild: false, parent: nil, statusMs: 0,
+                     bg: (t["tokens"] as? [String: String])?["bg"] ?? "")
     }
 
     func apply(_ list: [Agent]) { agents = list; rebuild() }

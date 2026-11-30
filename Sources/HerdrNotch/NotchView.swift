@@ -449,6 +449,9 @@ struct Row: View {
                         Logo(app: space.top.app, size: 11.5)
                         Text(space.top.title.isEmpty ? "\(space.top.appName), \(space.state.label)" : space.top.title)
                             .font(.term(size: 12)).foregroundColor(space.state.color).lineLimit(1)
+                        if let bg = space.agents.first(where: { !$0.bg.isEmpty })?.bg {
+                            Text(bg).font(.term(size: 11.5)).foregroundColor(AgentState.working.color).fixedSize()
+                        }
                     }
                 }
                 Spacer(minLength: 10)

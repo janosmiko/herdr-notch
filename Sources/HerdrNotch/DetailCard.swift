@@ -109,6 +109,9 @@ struct AgentLine: View {
                 Logo(app: agent.app, size: 12)
                 Text(agent.appName).font(.term(size:12.5, weight: .medium)).foregroundColor(Ink.primary).fixedSize()
                 Text(agent.title).font(.term(size:12)).foregroundColor(agent.state.color).lineLimit(1)
+                if !agent.bg.isEmpty {
+                    Text(agent.bg).font(.term(size:11.5)).foregroundColor(AgentState.working.color).fixedSize()
+                }
                 Spacer(minLength: 6)
                 Text(agent.state == .idle || agent.state == .done ? ago(agent.statusMs) : agent.state.label)
                     .font(.term(size:11.5)).monospacedDigit().foregroundColor(agent.state == .blocked ? agent.state.color : Ink.tertiary).fixedSize()

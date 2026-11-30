@@ -36,11 +36,12 @@ struct Agent: Identifiable {
     var tabID = ""          // set for shell commands, which `herdr agent focus` cannot reach
     var failed = false      // a shell command that ended with a nonzero exit code
     var order = 0           // the workspace's number in Herdr's sidebar
+    var bg = ""             // "⧗ 2 shells" from the netresearch.bg-activity plugin, set only while the agent is idle or done
 
     func with(statusMs: Double) -> Agent {
         Agent(id: id, machine: machine, spaceID: spaceID, space: space, app: app, state: state, title: title,
               summary: summary, cwd: cwd, isChild: isChild, parent: parent, statusMs: statusMs, tabID: tabID,
-              failed: failed, order: order)
+              failed: failed, order: order, bg: bg)
     }
 
     var isShell: Bool { app == "shell" }

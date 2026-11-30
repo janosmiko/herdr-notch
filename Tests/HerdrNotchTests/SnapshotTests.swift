@@ -10,6 +10,16 @@ import Testing
     #expect(Store.parse(t, spaceNames: [:])?.space == "terraform")
 }
 
+@Test func readsBackgroundWorkToken() throws {
+    var t: [String: Any] = ["pane_id": "p", "workspace_id": "w", "agent_status": "idle",
+                            "tokens": ["bg": "⧗ 1 monitor, 2 shells", "icon": "✻"]]
+    let a = try #require(Store.parse(t, spaceNames: [:]))
+    #expect(a.bg == "⧗ 1 monitor, 2 shells")
+    #expect(a.with(statusMs: 5).bg == a.bg)
+    t["tokens"] = ["icon": "✻"]
+    #expect(Store.parse(t, spaceNames: [:])?.bg == "")
+}
+
 @Test func skipsUnknownStatus() {
     #expect(Store.parse(["pane_id": "w1:p1", "agent_status": "unknown"], spaceNames: [:]) == nil)
     #expect(Store.parse(["agent_status": "idle"], spaceNames: [:]) == nil)
